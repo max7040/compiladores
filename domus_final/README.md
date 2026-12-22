@@ -87,9 +87,7 @@ domus_final/
 ├── documentacion/
 │   ├── README.md                  índice: qué leer según para qué
 │   ├── COMO_SE_DESARROLLO.md      cómo se hizo, tecnologías y estado actual
-│   ├── GUION_EXPOSICION.md        guion para presentarlo usando la interfaz
 │   ├── DOCUMENTACION_TECNICA.md   explicación técnica de cada fase
-│   ├── PRUEBA_ESP32.md            cómo probarlo en una placa ESP32 real
 │   └── PRUEBA_WOKWI.md            cómo probarlo sin placa, en el simulador Wokwi
 │
 ├── tests/
@@ -267,8 +265,7 @@ y cada instrucción lleva como comentario la instrucción intermedia de la que s
 | sensor numérico | entrada analógica (potenciómetro), escalada a su rango |
 | sensor de texto | entrada digital (botón a 3V3); `valores` = [bajo, alto] |
 
-Para probarlo en una placa real (materiales, circuito, Arduino IDE y la salida
-esperada) vea [documentacion/PRUEBA_ESP32.md](documentacion/PRUEBA_ESP32.md). **Sin placa**, en el
+Para probarlo **sin placa**, en el
 simulador Wokwi (el compilador arma el circuito), vea [documentacion/PRUEBA_WOKWI.md](documentacion/PRUEBA_WOKWI.md).
 
 ## Qué hace el `.py` generado (Raspberry Pi)
