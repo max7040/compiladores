@@ -19,6 +19,7 @@
  */
 
 require_once __DIR__ . '/../1_lexico/Tokens.php';
+require_once __DIR__ . '/../1_lexico/TablaLexica.php';
 
 
 /*
@@ -268,32 +269,43 @@ class TablaSimbolos
         }
 
         if ($lugar !== null && !$grupos) {
-            throw new DomainException("Ubicación '$lugar' no declarada");
+            $nombres = array_merge(...array_map('array_keys', array_values($pisos)));
+            $parecida = (new TablaLexica())->Parecida($lugar, $nombres);
+
+            throw new DomainException("Ubicación '$lugar' no declarada"
+                . ($parecida === null ? '' : "; quizá quiso decir '$parecida'"));
         }
 
         if ($lugar !== null && count($grupos) > 1) {
-            throw new DomainException("Espacio '$lugar' ambiguo entre pisos");
+            throw new DomainException("Espacio '$lugar' ambiguo entre pisos; use un nombre distinto en cada piso");
         }
 
         return self::Aplanar($grupos);
     }
 
 
-    /** @param Simbolo[] $fichas */
-    public static function Buscar(string $nombre, array $fichas): ?Simbolo
+    /**
+     * El símbolo con ese nombre; error si hay varios. $admiteEn: la
+     * instrucción acepta 'en' (las condiciones y asignaciones no).
+     *
+     * @param Simbolo[] $fichas
+     */
+    public static function Buscar(string $nombre, array $fichas, bool $admiteEn = false): ?Simbolo
     {
-        $resultado = null;
+        $iguales = array_values(array_filter($fichas, fn (Simbolo $s): bool => $s->nombre === $nombre));
 
-        foreach ($fichas as $ficha) {
-            if ($ficha->nombre === $nombre) {
-                if ($resultado !== null) {
-                    throw new DomainException("Referencia '$nombre' ambigua en el edificio");
-                }
-                $resultado = $ficha;
-            }
+        if (count($iguales) > 1) {
+            $lugares = array_map(fn (Simbolo $s): string => $s->espacio, $iguales);
+            $distintos = count(array_unique($lugares)) === count($lugares);
+
+            throw new DomainException("Referencia '$nombre' ambigua en el edificio: está en "
+                . implode(', ', array_unique($lugares)) . '; '
+                . ($admiteEn && $distintos
+                    ? "indique cuál con 'en' (por ejemplo: $nombre en {$lugares[0]})"
+                    : 'use un nombre distinto para cada uno'));
         }
 
-        return $resultado;
+        return $iguales[0] ?? null;
     }
 
 

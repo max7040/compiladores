@@ -53,7 +53,7 @@ interfaz, consola y pruebas.
 3. **Sintáctico.** Un **autómata de pila** con una **tabla de transiciones**
    (`AnalizadorSintactico.php`). La pila guarda a qué estado volver al cerrar cada
    bloque `{ }`. Cuando hay un error se recupera para informar todos, no solo el
-   primero: si solo falta un `;` lo da por puesto (recuperación a nivel de frase);
+   primero: si solo falta un `;` o una `}` lo da por puesto (recuperación a nivel de frase);
    si no, descarta tokens hasta `;`, `{` o `}` (modo pánico).
 4. **AST.** Con los tokens válidos se construye el **árbol de sintaxis abstracta**
    (`ConstructorAST.php`): un nodo por edificio, piso, espacio, dispositivo e

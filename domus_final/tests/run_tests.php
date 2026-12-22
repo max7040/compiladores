@@ -398,6 +398,13 @@ $casosSemanticos = [
     ['asignacion entre sensores sin inicializar', Campus('sensor t; sensor u;', 't = u; u = "alto"; si t > 2 {}'), ['Tipo incompatible']],
     ['operando desconocido a ambos lados', Campus($base, 'si fuera == perdido {}'), ["Operando 'fuera' no declarado; Operando 'perdido' no declarado"]],
     ['velocidad entre 0 y 5', Campus($base, 'velocidad v = 0; velocidad v = 5; velocidad v = -1; velocidad v = 6;'), ['fuera del rango', 'fuera del rango']],
+    ['sugerencia: rango de la velocidad', Campus($base, 'velocidad v = 9;'), ['9 no está entre 0 y 5']],
+    ['sugerencia: nombre parecido', Campus($base, 'encender foko;'), ["quizá quiso decir 'foco'"]],
+    ['sugerencia: ubicacion parecida', Campus($base, 'encender foco en aula;'), ["quizá quiso decir 'Aula'"]],
+    ['sugerencia: donde esta el dispositivo', 'edificio A { piso 1 { sala X { luz a; } sala Y { luz b; } } controlar { encender a en Y; } }', ['está en X']],
+    ['sugerencia: usar en si el nombre se repite', 'edificio A { piso 1 { sala X { luz a; } sala Y { luz a; } } controlar { encender a; } }', ["indique cuál con 'en'"]],
+    ['sugerencia: una condicion no admite en', 'edificio A { piso 1 { sala X { sensor t; } sala Y { sensor t; } } controlar { si t > 2 {} } }', ['use un nombre distinto']],
+    ['sugerencia: acciones que admite el dispositivo', Campus('puerta p;', 'encender p;'), ['abrir, cerrar o estado']],
     ['identificadores contextuales y/o', Campus('sensor y = 3; sensor o = 2;', 'si y > 2 y o < 3 {}'), []]
 ];
 
@@ -1433,8 +1440,41 @@ $casosRecuperacion = [
     'bloque desconocido: se salta entero' => [
         "edificio A {\n  piso 1 { }\n  ejecutar {\n    encender x;\n    apagar y;\n  }\n  controlar { encender ; }\n}",
         ['3:sintactico', '7:sintactico']
+    ],
+    "falta la '}' de un espacio: un solo error" => [
+        "edificio A {\n  piso 1 {\n    sala {\n      luz l;\n  }\n  controlar {\n    encender l;\n  }\n}",
+        ['6:sintactico']
+    ],
+    "falta una '}' y el resto se sigue revisando" => [
+        "edificio A {\n  piso 1 {\n    sala {\n      luz l;\n  }\n  controlar {\n    encender ;\n  }\n}\nedificio B {\n  controlar { apagar ; }\n}",
+        ['6:sintactico', '7:sintactico', '11:sintactico']
+    ],
+    "faltan dos '}'" => [
+        "edificio A {\n  piso 1 {\n    sala {\n      luz l;\n  controlar {\n    encender l;\n  }\n}",
+        ['5:sintactico']
     ]
 ];
+
+/* Mensajes que proponen una solucion: [programa, linea:columna, fragmento, fragmento que no debe aparecer]. */
+$casosAyuda = [
+    'accion desconocida: sugiere encender' => ["edificio A {\n  controlar {\n    prender l;\n  }\n}", '3:5', "Quiso decir 'encender'?", 'sensor'],
+    'accion mal escrita: sugiere velocidad' => ["edificio A {\n  controlar {\n    velosidad v = 3;\n  }\n}", '3:5', "Quiso decir 'velocidad'?", 'sensor'],
+    "sensor sin '=': no sugiere una accion" => ["edificio A {\n  controlar {\n    temperatura 25;\n  }\n}", '3:17', 'se esperaba =', 'Quiso decir'],
+    'llave que falta: dice que bloque sigue abierto' => ["edificio A {\n  piso 1 {\n    sala { luz l;\n  }\n  controlar { }\n}", '5:3', "el bloque 'piso' de la linea 2 sigue abierto", 'estado'],
+    'controlar dentro de un piso con todas sus llaves' => ["edificio A {\n  piso 1 {\n    controlar { }\n  }\n}", '3:5', 'El piso solo admite', 'falta una llave']
+];
+
+foreach ($casosAyuda as $nombre => [$codigo, $lugar, $si, $no]) {
+    $parser = new AnalizadorSintactico(new Tokenizador($codigo, new TablaLexica()), false);
+    $parser->Analizar();
+    $errores = $parser->getErrores();
+    Probar(
+        count($errores) === 1 && "{$errores[0]['linea']}:{$errores[0]['columna']}" === $lugar
+        && str_contains($errores[0]['mensaje'], $si) && !str_contains($errores[0]['mensaje'], $no),
+        "recuperacion: $nombre",
+        json_encode($errores, JSON_UNESCAPED_UNICODE)
+    );
+}
 
 /* Mensajes en lenguaje normal; lo técnico (estado del autómata) va en 'detalle'. */
 $parser = new AnalizadorSintactico(new Tokenizador("edificio A {\n  controlar {\n    si t = 3 { }\n  }\n}", new TablaLexica()), false);

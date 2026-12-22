@@ -21,6 +21,23 @@ class AnalizadorSintactico
         'ejecutar'  => "'ejecutar' no es una palabra reservada de DOMUS; el bloque de instrucciones se llama 'controlar'"
     ];
 
+    /* Instrucciones con las que se compara una palabra desconocida. */
+    private const INSTRUCCIONES = [
+        'encender', 'apagar', 'activar', 'desactivar', 'abrir', 'cerrar',
+        'estado', 'velocidad', 'cuando'
+    ];
+
+    /* Palabras que se usan con el mismo sentido, pero que no son de DOMUS. */
+    private const SINONIMOS = [
+        'prender'     => 'encender',
+        'prende'      => 'encender',
+        'enciende'    => 'encender',
+        'conectar'    => 'encender',
+        'desconectar' => 'apagar',
+        'if'          => 'si',
+        'when'        => 'cuando'
+    ];
+
     private Tokenizador $tokenizador;
 
     private int $estadoActual = 0;
@@ -356,7 +373,7 @@ class AnalizadorSintactico
             $estadoSiguiente = $this->transiciones[$estadoAnterior][$tokenEfectivo] ?? null;
 
             /* Apertura y cierre de bloques y paréntesis. */
-            $estadoSiguiente = $this->AplicarPila($estadoAnterior, $tokenEfectivo, $estadoSiguiente);
+            $estadoSiguiente = $this->AplicarPila($estadoAnterior, $tokenEfectivo, $estadoSiguiente, $token);
 
             $this->RegistrarPaso($paso, $estadoAnterior, $token, $tokenEfectivo, $estadoSiguiente);
 
@@ -375,8 +392,36 @@ class AnalizadorSintactico
                 continue;
             }
 
+            /*
+             * Falta la '}' de un bloque anterior: se da por puesta y se
+             * sigue con el mismo token, ya fuera de ese bloque.
+             */
+            $faltan = $estadoSiguiente === null ? $this->FaltanLlaves($token) : 0;
+
+            if ($faltan > 0) {
+                $this->RegistrarError(
+                    'sintactico',
+                    $token,
+                    $this->DescribirError($estadoAnterior, $token, $anterior) . $this->PistaLlave($faltan)
+                );
+
+                if (!$this->PuedeSeguir()) {
+                    return false;
+                }
+
+                for ($i = 0; $i < $faltan; $i++) {
+                    $this->estadoActual = array_pop($this->pila)['retorno'];
+                }
+                $this->huboEdificio = $this->huboEdificio || $this->estadoActual === 45;
+                $pendiente = $token;
+                $paso++;
+                continue;
+            }
+
             if ($estadoSiguiente === null) {
-                $this->RegistrarError('sintactico', $token, $this->DescribirError($estadoAnterior, $token, $anterior));
+                if (!$this->InstruccionDesconocida($estadoAnterior, $token, $anterior)) {
+                    $this->RegistrarError('sintactico', $token, $this->DescribirError($estadoAnterior, $token, $anterior));
+                }
 
                 /* Un final inesperado no tiene de qué recuperarse. */
                 if ($token->token === FIN || !$this->PuedeSeguir()) {
@@ -549,6 +594,110 @@ class AnalizadorSintactico
 
         return true;
     }
+
+    /*
+     * Cuántos bloques abiertos hay que cerrar para que 'piso',
+     * 'controlar' o 'edificio' sea válido; 0 si el problema no es una
+     * llave que falta. Se cuentan las llaves que quedan por leer: si
+     * alcanzan para cerrar todo, la palabra está fuera de lugar y no
+     * falta ninguna.
+     */
+    private function FaltanLlaves(Token $token): int
+    {
+        if (!in_array($token->token, [PISO, CONTROLAR, EDIFICIO], true)) {
+            return 0;
+        }
+
+        $cerrar = 0;
+
+        foreach (array_reverse($this->pila) as $bloque) {
+            if ($bloque['cierra'] !== CLLAVE || !$bloque['abierto']) {
+                return 0;
+            }
+            $cerrar++;
+
+            if (isset($this->transiciones[$bloque['retorno']][$token->token])) {
+                break;
+            }
+            if ($cerrar === count($this->pila)) {
+                return 0;
+            }
+        }
+
+        if ($cerrar === 0) {
+            return 0;
+        }
+
+        /* Copia del tokenizador: mirar hacia adelante no consume tokens. */
+        $resto = clone $this->tokenizador;
+        $sinCerrar = count($this->pila);
+
+        while (($t = $resto->getToken())->token !== FIN) {
+            $sinCerrar += match ($t->token) {
+                ALLAVE => 1,
+                CLLAVE => -1,
+                default => 0
+            };
+        }
+
+        return $sinCerrar >= $cerrar ? $cerrar : 0;
+    }
+
+
+    private function PistaLlave(int $faltan): string
+    {
+        $bloque = $this->pila[count($this->pila) - $faltan];
+
+        return sprintf(
+            " Parece que %s antes: el bloque '%s' de la linea %d sigue abierto.",
+            $faltan === 1 ? 'falta una llave }' : "faltan $faltan llaves }",
+            $bloque['palabra'],
+            $bloque['linea']
+        );
+    }
+
+
+    /*
+     * prender l;   velosidad v1 = 3;   En el estado 34 se leyó un nombre
+     * y se espera '=', porque podría ser un sensor. Si lo que sigue es
+     * otro nombre, lo más probable es una instrucción mal escrita: el
+     * error se marca en ella y no en lo que viene después.
+     */
+    private function InstruccionDesconocida(int $estado, Token $token, ?Token $anterior): bool
+    {
+        if ($estado !== 34 || $anterior === null
+            || !in_array($token->token, [ID, NUM, TODO, LUCES, VENTILADORES, CAMARAS, PUERTAS, SENSORES], true)
+            || $this->PalabraRemovida($estado, $token, $anterior) !== null
+        ) {
+            return false;
+        }
+
+        $tabla = $this->tokenizador->getTablaLexica();
+        $sugerida = self::SINONIMOS[$tabla->Normalizar($anterior->lexema)]
+            ?? $tabla->Parecida($anterior->lexema, self::INSTRUCCIONES);
+
+        if ($sugerida === null && $token->token === NUM) {
+            return false;   // temperatura 25;  falta el '='
+        }
+
+        $error = $this->CrearError('sintactico', $token, $sugerida !== null
+            ? "Quiso decir '$sugerida'?"
+            : "Si es un sensor, falta el signo = (por ejemplo: {$anterior->lexema} = 25;).");
+        $error['linea'] = $anterior->linea;
+        $error['columna'] = $anterior->columna;
+        $error['mensaje'] = sprintf(
+            "Error sintactico en linea %d, columna %d: '%s' no es una instruccion de DOMUS. %s",
+            $anterior->linea,
+            $anterior->columna,
+            $anterior->lexema,
+            $error['descripcion']
+        );
+        $this->error ??= $error;
+        $this->errores[] = $error;
+
+        return true;
+    }
+
 
     private function Retomar(int $estado, Token $token, int &$paso): void
     {
@@ -725,7 +874,8 @@ class AnalizadorSintactico
     private function AplicarPila(
         int $estado,
         int $token,
-        ?int $siguiente
+        ?int $siguiente,
+        Token $leido
     ): ?int {
 
         if ($siguiente === null) {
@@ -761,7 +911,9 @@ class AnalizadorSintactico
                 'cierra'  => $cierra,
                 'retorno' => $retorno,
                 'cuerpo'  => self::CUERPOS[$token] ?? $retorno,
-                'abierto' => false
+                'abierto' => false,
+                'palabra' => $token === ALLAVE ? 'sino' : $leido->lexema,
+                'linea'   => $leido->linea
             ];
         }
 
@@ -971,7 +1123,12 @@ class AnalizadorSintactico
         }
 
         if ($token->token === FIN) {
-            return $this->DescribirErrorFin($estado);
+            $bloque = $this->TopePila();
+            $abierto = $bloque !== null && $bloque['cierra'] === CLLAVE && $bloque['abierto']
+                && in_array($estado, [3, 4, 7, 10, 17, 18], true);
+
+            return $this->DescribirErrorFin($estado)
+                . ($abierto ? " Sigue abierto '{$bloque['palabra']}' de la linea {$bloque['linea']}." : '');
         }
 
         $tope = $this->TopePila();

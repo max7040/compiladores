@@ -34,7 +34,7 @@ Toda la documentación está en la carpeta [documentacion/](documentacion/README
 
 Errores: el análisis no se detiene en el primero. El sintáctico usa
 **recuperación en modo pánico** (descarta tokens hasta un `;`, `{` o `}` y sigue) y
-detecta el `;` que falta al final de una línea; el semántico informa todos sus
+detecta el `;` que falta al final de una línea y la `}` que falta en un bloque; el semántico informa todos sus
 errores. Si una fase tiene errores, las siguientes no se ejecutan.
 Las **advertencias** (dispositivos sin usar, condiciones siempre verdaderas o
 falsas, edificios sin `controlar`) no detienen la compilación.

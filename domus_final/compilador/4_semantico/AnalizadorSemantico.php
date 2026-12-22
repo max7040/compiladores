@@ -24,6 +24,7 @@
  */
 
 require_once __DIR__ . '/../1_lexico/Tokens.php';
+require_once __DIR__ . '/../1_lexico/TablaLexica.php';
 require_once __DIR__ . '/../3_ast/AST.php';
 require_once __DIR__ . '/TablaSimbolos.php';
 
@@ -270,10 +271,11 @@ class AnalizadorSemantico
             return;
         }
 
-        $dispositivo = TablaSimbolos::Buscar($objetivo->nombre, $fichas);
+        $dispositivo = TablaSimbolos::Buscar($objetivo->nombre, $fichas, true);
 
         if ($dispositivo === null) {
-            throw new DomainException("Dispositivo '{$objetivo->nombre}' no declarado en la ubicación indicada");
+            throw new DomainException("Dispositivo '{$objetivo->nombre}' no declarado en la ubicación indicada"
+                . $this->PistaDispositivo($objetivo->nombre, $fichas));
         }
 
         $objetivo->simbolo = $dispositivo;
@@ -291,15 +293,77 @@ class AnalizadorSemantico
                 ($this->velocidadMin !== null && (float)$nodo->valor->valor < $this->velocidadMin) ||
                 ($this->velocidadMax !== null && (float)$nodo->valor->valor > $this->velocidadMax)
             )) {
-                throw new DomainException('Velocidad fuera del rango configurado');
+                throw new DomainException("Velocidad fuera del rango configurado: {$nodo->valor->valor} no está entre "
+                    . ($this->velocidadMin ?? '-∞') . ' y ' . ($this->velocidadMax ?? '∞'));
             }
         } elseif (!in_array($dispositivo->tipo, self::COMPATIBLES[$accion], true)) {
-            throw new DomainException("Acción '$palabra' incompatible con $tipo");
+            throw new DomainException("Acción '$palabra' incompatible con $tipo; "
+                . ($dispositivo->tipo === SENSOR ? 'un sensor solo admite ' : "con $tipo se puede usar ")
+                . $this->AccionesPara($dispositivo->tipo));
         }
 
         if ($nodo instanceof NodoAccion) {
             $nodo->simbolos = [$dispositivo];
         }
+    }
+
+
+    /* Dónde está el dispositivo, o cuál se le parece. */
+    private function PistaDispositivo(string $nombre, array $fichas): string
+    {
+        $otros = array_filter($this->Todos(), fn (Simbolo $s): bool => $s->nombre === $nombre);
+
+        if ($otros !== []) {
+            return '; está en ' . implode(', ', array_unique(array_map(fn (Simbolo $s): string => $s->espacio, $otros)));
+        }
+
+        return $this->Pista($nombre, $fichas);
+    }
+
+
+    private function PistaSensor(string $nombre): string
+    {
+        return $this->Pista($nombre, array_filter($this->Todos(), fn (Simbolo $s): bool => $s->EsSensor()));
+    }
+
+
+    private function Pista(string $nombre, array $fichas): string
+    {
+        $parecida = (new TablaLexica())->Parecida($nombre, array_map(fn (Simbolo $s): string => $s->nombre, $fichas));
+
+        return $parecida === null ? '' : "; quizá quiso decir '$parecida'";
+    }
+
+
+    /** @return Simbolo[] los dispositivos del edificio que se analiza */
+    private function Todos(): array
+    {
+        return $this->tabla->Candidatos($this->ambito, null, false);
+    }
+
+
+    /* 'velocidad, encender, apagar o estado' */
+    private function AccionesPara(int $tipo): string
+    {
+        $palabras = [
+            ENCENDER => 'encender', APAGAR => 'apagar', ACTIVAR => 'activar', DESACTIVAR => 'desactivar',
+            ABRIR => 'abrir', CERRAR => 'cerrar', ESTADO => 'estado'
+        ];
+        $validas = [];
+
+        foreach (self::COMPATIBLES as $accion => $tipos) {
+            if (in_array($tipo, $tipos, true)) {
+                $validas[] = $palabras[$accion];
+            }
+        }
+
+        if ($tipo === VENTILADOR) {
+            array_unshift($validas, 'velocidad');
+        }
+
+        $ultima = array_pop($validas);
+
+        return $validas === [] ? $ultima : implode(', ', $validas) . " o $ultima";
     }
 
 
@@ -310,7 +374,7 @@ class AnalizadorSemantico
         $sensor = TablaSimbolos::Buscar($nombre, $this->tabla->Candidatos($this->ambito, null, false));
 
         if ($sensor === null || !$sensor->EsSensor()) {
-            throw new DomainException("Sensor '$nombre' no declarado");
+            throw new DomainException("Sensor '$nombre' no declarado" . $this->PistaSensor($nombre));
         }
 
         $nodo->destino->simbolo = $sensor;
@@ -415,7 +479,7 @@ class AnalizadorSemantico
         }
 
         if (!$etiqueta || !$this->tabla->EsEtiqueta($this->ambito, $nombre)) {
-            throw new DomainException("Operando '$nombre' no declarado");
+            throw new DomainException("Operando '$nombre' no declarado" . $this->PistaSensor($nombre));
         }
 
         return new TipoValor('texto');

@@ -286,14 +286,19 @@ edificio) con la pila vacía. El estado 18 es "acabo de cerrar el bloque de un
 
 ### 3.4 Recuperación de errores
 
-El analizador no se detiene en el primer error. Usa dos técnicas:
+El analizador no se detiene en el primer error. Usa tres técnicas:
 
 1. **Recuperación a nivel de frase (`;` que falta).** Si un token aparece en una
    línea nueva y el autómata lo habría aceptado después de un `;`, se informa
    "falta ';' al final de la linea N" y se sigue como si el `;` estuviera. Solo se
    hace si con el `;` el token siguiente pasa a ser válido; si no, insertarlo no
    arreglaría nada.
-2. **Modo pánico.** En cualquier otro error se descartan tokens hasta uno de
+2. **Recuperación a nivel de frase (`}` que falta).** Si `piso`, `controlar` o
+   `edificio` aparece dentro de un bloque que no lo admite, se cuentan las llaves
+   que quedan por leer. Si no alcanzan para cerrar todo, se informa qué bloque
+   sigue abierto y se da por puesta su `}`. Si alcanzan, la palabra está fuera de
+   lugar y no se inserta nada.
+3. **Modo pánico.** En cualquier otro error se descartan tokens hasta uno de
    sincronización:
    - `;` termina la instrucción o declaración: se vuelve al cuerpo del bloque actual;
    - `{` abre el bloque cuya cabecera tenía el error (`si t = 3 {` sigue dentro del
@@ -305,6 +310,10 @@ El analizador no se detiene en el primer error. Usa dos técnicas:
    Los paréntesis abiertos de una condición con error se abandonan.
 
 Más de 25 errores suelen ser consecuencia de los primeros, así que ahí se detiene.
+
+Una instrucción desconocida (`prender l;`) se marca en esa palabra, no en la
+siguiente, y se sugiere la más parecida: primero en una lista corta de sinónimos
+y después por distancia de Levenshtein (`TablaLexica::Parecida`).
 
 Cada error tiene un **mensaje** en lenguaje normal y una **nota** técnica con el
 estado del autómata y los tokens que hubiera aceptado:
@@ -381,12 +390,12 @@ otro. Los espacios pertenecen a un piso.
 |---|---|
 | Edificios, pisos y espacios (dentro de su piso) no se repiten | `Edificio duplicado`, `Piso duplicado`, `Espacio duplicado en el piso` |
 | Dos dispositivos del mismo espacio no comparten nombre | `Identificador duplicado en el mismo espacio` |
-| La ubicación de `en` existe | `Ubicación 'x' no declarada` |
-| El nombre es único donde se busca | `Referencia 'x' ambigua en el edificio`, `Espacio 'x' ambiguo entre pisos` |
-| El dispositivo está en la ubicación indicada | `Dispositivo 'x' no declarado en la ubicación indicada` |
-| La acción vale para ese tipo (tabla de abajo) | `Acción 'abrir' incompatible con luz` |
+| La ubicación de `en` existe | `Ubicación 'x' no declarada` (y la más parecida, si hay) |
+| El nombre es único donde se busca | `Referencia 'x' ambigua en el edificio: está en A, B; indique cuál con 'en'`, `Espacio 'x' ambiguo entre pisos` |
+| El dispositivo está en la ubicación indicada | `Dispositivo 'x' no declarado en la ubicación indicada; está en A` |
+| La acción vale para ese tipo (tabla de abajo) | `Acción 'abrir' incompatible con luz; con luz se puede usar encender, apagar o estado` |
 | Un colectivo alcanza al menos un dispositivo compatible | `El colectivo 'x' carece de dispositivos compatibles en esta ubicación` |
-| `velocidad` solo para ventiladores, de 0 a 5 | `La propiedad velocidad requiere ventilador, no luz`, `Velocidad fuera del rango configurado` |
+| `velocidad` solo para ventiladores, de 0 a 5 | `La propiedad velocidad requiere ventilador, no luz`, `Velocidad fuera del rango configurado: 9 no está entre 0 y 5` |
 | Solo se asigna a sensores | `Sensor 'x' no declarado` |
 | En una condición, los operandos son sensores o constantes | `'x' es luz y se requiere un valor de sensor`, `Operando 'x' no declarado` |
 | `>`, `<`, `>=`, `<=` exigen números; `==` y `!=`, el mismo tipo en los dos lados | `Tipo incompatible en … Se requiere número` |

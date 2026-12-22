@@ -241,4 +241,28 @@ class TablaLexica
     {
         return $this->porToken;
     }
+
+    /*
+     * La opción más parecida a una palabra mal escrita, o null si
+     * ninguna se parece lo suficiente. Las palabras muy cortas no se
+     * comparan: casi todas se parecen entre sí (v1, v2).
+     */
+    public function Parecida(string $palabra, array $opciones): ?string
+    {
+        $palabra = mb_strtolower($this->Normalizar($palabra));
+        $largo = mb_strlen($palabra);
+        $mejor = null;
+        $menor = $largo < 4 ? 1 : ($largo < 6 ? 2 : 3);
+
+        foreach ($opciones as $opcion) {
+            $distancia = levenshtein($palabra, mb_strtolower($this->Normalizar((string)$opcion)));
+
+            if ($distancia < $menor) {
+                $menor = $distancia;
+                $mejor = (string)$opcion;
+            }
+        }
+
+        return $mejor;
+    }
 }
