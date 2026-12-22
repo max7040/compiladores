@@ -1,1 +1,0 @@
-- Para ejecutar las pruebas, usa `php tests/run_tests.php` dentro de `domus_final`.
